@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Томатная Битва 3D — Онлайн с друзьями</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #140c08;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #splatOverlay {
+      transition: opacity 1.4s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-[#140c08] text-slate-100 flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- Top HUD -->
+  <header class="flex items-center justify-between px-2.5 py-1 sm:py-2 bg-stone-950/95 border-b border-amber-900/50 z-20 shrink-0 gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="text-red-400 font-extrabold text-xs sm:text-base tracking-wide truncate">🍅 ТОМАТНАЯ БИТВА 3D</span>
+      <span id="netBadge" class="text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-300 font-semibold">
+        Офлайн (Боты)
+      </span>
+    </div>
+
+    <!-- Scoreboard -->
+    <div class="flex items-center gap-2 bg-stone-900 px-2.5 py-1 rounded-lg border border-stone-700 text-xs sm:text-sm font-extrabold">
+      <span class="text-emerald-400"><span id="scoreYouLabel">ВЫ</span>: <span id="scoreYou">0</span></span>
+      <span class="text-stone-500">:</span>
+      <span class="text-red-400"><span id="scoreEnemyLabel">БОТЫ</span>: <span id="scoreEnemy">0</span></span>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button id="btnMobileToggle" type="button" title="Управление для телефона" class="px-2 py-1 text-xs sm:text-sm rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 transition">
+        📱
+      </button>
+      <button id="btnMute" type="button" title="Звук" class="px-2 py-1 text-xs sm:text-sm rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 transition">
+        🔊
+      </button>
+      <button id="btnLobby" type="button" title="Меню / Онлайн" class="px-2.5 py-1 text-xs sm:text-sm rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold transition">
+        🌐 Меню
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Viewport -->
+  <main id="gameContainer" class="relative flex-1 w-full h-full overflow-hidden">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Tomato Splat Screen Overlay (turns red on hit, then clears!) -->
+    <div id="splatOverlay" class="pointer-events-none absolute inset-0 z-10 opacity-0" style="background: radial-gradient(circle at 25% 30%, rgba(220,38,38,0.72) 0%, transparent 32%), radial-gradient(circle at 75% 65%, rgba(185,28,28,0.75) 0%, transparent 35%), radial-gradient(circle at 50% 50%, rgba(239,68,68,0.35) 0%, rgba(153,27,27,0.55) 100%);">
+      <div class="absolute top-1/4 left-1/4 text-5xl sm:text-7xl opacity-80 -rotate-12">🍅</div>
+      <div class="absolute bottom-1/3 right-1/4 text-6xl sm:text-8xl opacity-75 rotate-12">💥</div>
+    </div>
+
+    <!-- Center Crosshair -->
+    <div id="crosshair" class="hidden pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10">
+      <div class="w-5 h-5 rounded-full border-2 border-red-400/90 flex items-center justify-center shadow">
+        <div class="w-1.5 h-1.5 rounded-full bg-yellow-300"></div>
+      </div>
+    </div>
+
+    <!-- Hit Marker -->
+    <div id="hitMarker" class="hidden pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-yellow-300 font-black text-2xl drop-shadow">
+      🍅💥
+    </div>
+
+    <!-- Funny Banner -->
+    <div id="bannerBox" class="hidden pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 bg-stone-950/85 border border-red-500/70 px-4 py-1.5 rounded-xl text-center shadow-lg z-10">
+      <p id="bannerText" class="text-xs sm:text-sm font-extrabold text-amber-300"></p>
+    </div>
+
+    <!-- Cleanliness / HP HUD -->
+    <div id="hudBottomLeft" class="hidden pointer-events-none absolute bottom-3 left-3 bg-stone-950/80 backdrop-blur-md border border-stone-700/80 px-3 py-2 rounded-xl flex items-center gap-3 shadow-xl z-10">
+      <div class="flex flex-col gap-0.5 min-w-[80px]">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-emerald-300">🧼 Чистота</span>
+          <span id="hpText" class="text-sm sm:text-base font-extrabold text-white">100%</span>
+        </div>
+        <div class="w-full h-1.5 bg-stone-800 rounded-full overflow-hidden">
+          <div id="hpBar" class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 transition-all duration-150" style="width: 100%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Weapon HUD -->
+    <div id="hudBottomRight" class="hidden pointer-events-none absolute bottom-3 right-3 bg-stone-950/80 backdrop-blur-md border border-stone-700/80 px-3 py-2 rounded-xl text-right shadow-xl z-10">
+      <div id="weaponLabel" class="text-[10px] font-bold text-red-400 uppercase">🍅 Помидор</div>
+      <div class="text-sm sm:text-base font-extrabold text-white">∞ Бесконечно</div>
+    </div>
+
+    <!-- Desktop Weapon Switcher (1: Tomato, 2: Banana) -->
+    <div id="weaponBar" class="hidden sm:flex absolute bottom-3 left-1/2 -translate-x-1/2 bg-stone-950/85 border border-stone-700/80 rounded-xl p-1 gap-1 z-10">
+      <button id="wTomatoBtn" type="button" class="px-3 py-1 text-xs rounded-lg font-bold bg-red-600 text-white">1: 🍅 Помидор</button>
+      <button id="wBananaBtn" type="button" class="px-3 py-1 text-xs rounded-lg font-bold text-stone-300 hover:text-white">2: 🍌 Банан</button>
+    </div>
+
+    <!-- Mobile / Touch Controls (Landscape Optimized) -->
+    <div id="touchControls" class="hidden absolute inset-x-0 bottom-3 px-4 flex justify-between items-end pointer-events-none z-10">
+      <div id="joystickZone" class="pointer-events-auto relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-stone-900/55 border-2 border-red-500/60 backdrop-blur-sm flex items-center justify-center touch-none shadow-lg">
+        <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-red-400/25 pointer-events-none"></div>
+        <div id="joystickKnob" class="absolute w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-red-500 to-orange-600 border-2 border-amber-200 shadow-md pointer-events-none" style="transform: translate(0px, 0px);"></div>
+      </div>
+
+      <div class="pointer-events-auto flex items-end gap-2">
+        <button id="tSwitch" type="button" class="w-12 h-12 rounded-full bg-stone-800/90 border-2 border-amber-400/70 text-lg font-bold text-amber-300 shadow-lg active:scale-95 flex items-center justify-center" title="Сменить: Помидор / Банан">
+          🍌
+        </button>
+        <button id="tJump" type="button" class="w-12 h-12 rounded-full bg-stone-800/90 border-2 border-emerald-400/70 text-lg font-bold text-emerald-300 shadow-lg active:scale-95 flex items-center justify-center">
+          ⬆️
+        </button>
+        <button id="tThrow" type="button" class="w-20 h-20 rounded-full bg-gradient-to-br from-red-500 to-rose-700 border-2 border-amber-300 text-white font-extrabold text-xs shadow-xl active:scale-95 flex flex-col items-center justify-center">
+          <span id="tThrowIcon" class="text-2xl">🍅</span>
+          <span>БРОСИТЬ</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Portrait Orientation Hint (Mobile) -->
+    <div id="rotateHint" class="hidden absolute inset-0 bg-stone-950/95 z-40 flex flex-col items-center justify-center p-6 text-center">
+      <div class="text-5xl mb-3">📱🔄</div>
+      <h2 class="text-lg font-extrabold text-amber-400 mb-1">Поверните телефон горизонтально</h2>
+      <p class="text-xs text-stone-300 mb-4 max-w-xs">Для удобной томатной битвы держите телефон горизонтально (альбомная ориентация).</p>
+      <button id="btnDismissRotate" type="button" class="px-4 py-2 rounded-xl bg-stone-800 border border-stone-600 text-xs font-bold text-stone-200">Продолжить так</button>
+    </div>
+
+    <!-- Lobby / Multiplayer Modal -->
+    <div id="lobbyModal" class="absolute inset-0 bg-stone-950/90 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-30 overflow-y-auto">
+      <div class="max-w-2xl w-full bg-stone-900 border-2 border-red-600/60 rounded-2xl p-3 sm:p-5 text-center shadow-2xl my-auto">
+        <div class="flex items-center justify-center gap-2 mb-1">
+          <span class="text-2xl sm:text-3xl">🍅</span>
+          <h1 class="text-lg sm:text-2xl font-black text-amber-400">
+            Томатная Битва 3D
+          </h1>
+        </div>
+        <p class="text-[11px] sm:text-xs text-stone-300 mb-2.5">
+          Весёлая онлайн-битва на грунтовом поле! Закидайте друзей спелыми помидорами!
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mb-2.5">
+          <!-- Name + Sensitivity -->
+          <div class="bg-stone-950/90 border border-stone-800 rounded-xl p-3 space-y-2.5">
+            <div>
+              <label for="playerNameInput" class="block text-[11px] font-bold text-stone-300 uppercase mb-1">1. Ваше имя</label>
+              <input id="playerNameInput" type="text" maxlength="14" placeholder="Например: Самир" class="w-full px-3 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-white text-xs sm:text-sm focus:outline-none focus:border-red-500" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between text-[11px] font-bold text-stone-300 uppercase mb-1">
+                <span>🎯 Чувствительность</span>
+                <span id="sensValText" class="text-amber-400">1.0x</span>
+              </div>
+              <input id="sensSlider" type="range" min="0.3" max="2.0" step="0.1" value="1.0" class="w-full accent-red-500 cursor-pointer" />
+            </div>
+          </div>
+
+          <!-- Online Room Section -->
+          <div class="bg-stone-950/90 border border-stone-800 rounded-xl p-3 space-y-2">
+            <div class="text-xs font-bold text-amber-400 uppercase tracking-wider">🌐 Онлайн с другом</div>
+            <div class="flex items-center gap-2">
+              <button id="btnHost" type="button" class="flex-1 py-1.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs sm:text-sm transition">
+                Создать комнату
+              </button>
+              <div id="hostCodeBox" class="hidden items-center gap-1.5 bg-stone-800 px-2.5 py-1 rounded-lg border border-sky-500/50">
+                <span id="hostCodeText" class="font-mono font-extrabold text-amber-300 text-xs sm:text-sm">----</span>
+                <button id="btnCopyCode" type="button" class="text-xs text-sky-300 hover:text-white">📋</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="joinInput" type="text" inputmode="numeric" maxlength="4" placeholder="4-значный код (напр. 4821)" class="flex-1 px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-white text-xs focus:outline-none focus:border-amber-500 font-mono tracking-widest" />
+              <button id="btnJoin" type="button" class="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-stone-950 font-extrabold text-xs transition">
+                Войти
+              </button>
+            </div>
+            <p id="netStatus" class="text-[11px] text-stone-400 min-h-[16px]">Создайте комнату и отправьте код другу.</p>
+          </div>
+        </div>
+
+        <!-- Controls Info -->
+        <div class="text-[10px] sm:text-[11px] text-stone-400 bg-stone-950/60 border border-stone-800 rounded-xl p-2 mb-2.5 text-left">
+          <b class="text-stone-200">WASD / Джойстик:</b> бег • <b class="text-stone-200">Space / ⬆️:</b> прыжок • <b class="text-stone-200">Мышь / Палец:</b> прицел • <b class="text-stone-200">ЛКМ / 🍅:</b> бросить • <b class="text-stone-200">1-2 / 🍌:</b> помидор или банан!
+        </div>
+
+        <!-- Solo vs Bots Button -->
+        <button id="btnPlayBots" type="button" class="w-full py-2.5 px-6 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:from-red-400 hover:to-orange-400 text-white font-extrabold text-sm sm:text-base shadow-lg transition transform active:scale-95">
+          🍅 Играть против ботов (Офлайн)
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('gameCanvas');
+      const container = document.getElementById('gameContainer');
+
+      // UI
+      const netBadge = document.getElementById('netBadge');
+      const scoreYouLabel = document.getElementById('scoreYouLabel');
+      const scoreYou = document.getElementById('scoreYou');
+      const scoreEnemyLabel = document.getElementById('scoreEnemyLabel');
+      const scoreEnemy = document.getElementById('scoreEnemy');
+      const playerNameInput = document.getElementById('playerNameInput');
+      const sensSlider = document.getElementById('sensSlider');
+      const sensValText = document.getElementById('sensValText');
+      const btnMobileToggle = document.getElementById('btnMobileToggle');
+      const btnMute = document.getElementById('btnMute');
+      const btnLobby = document.getElementById('btnLobby');
+      const splatOverlay = document.getElementById('splatOverlay');
+      const crosshair = document.getElementById('crosshair');
+      const hitMarker = document.getElementById('hitMarker');
+      const bannerBox = document.getElementById('bannerBox');
+      const bannerText = document.getElementById('bannerText');
+      const hudBottomLeft = document.getElementById('hudBottomLeft');
+      const hudBottomRight = document.getElementById('hudBottomRight');
+      const weaponLabel = document.getElementById('weaponLabel');
+      const weaponBar = document.getElementById('weaponBar');
+      const tThrowIcon = document.getElementById('tThrowIcon');
+      const tSwitchBtn = document.getElementById('tSwitch');
+      const hpText = document.getElementById('hpText');
+      const hpBar = document.getElementById('hpBar');
+      const touchControls = document.getElementById('touchControls');
+      const joystickZone = document.getElementById('joystickZone');
+      const joystickKnob = document.getElementById('joystickKnob');
+      const rotateHint = document.getElementById('rotateHint');
+
+      const lobbyModal = document.getElementById('lobbyModal');
+      const btnHost = document.getElementById('btnHost');
+      const hostCodeBox = document.getElementById('hostCodeBox');
+      const hostCodeText = document.getElementById('hostCodeText');
+      const btnCopyCode = document.getElementById('btnCopyCode');
+      const joinInput = document.getElementById('joinInput');
+      const btnJoin = document.getElementById('btnJoin');
+      const netStatus = document.getElementById('netStatus');
+      const btnPlayBots = document.getElementById('btnPlayBots');
+
+      // Audio (Funny Cartoon Sounds)
+      let audioCtx = null;
+      let isMuted = false;
+      function initAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+      function playSound(type) {
+        if (isMuted || !audioCtx) return;
+        try {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          if (type === 'throw') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            osc.start(now); osc.stop(now + 0.1);
+          } else if (type === 'splat') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(65, now + 0.15);
+            gain.gain.setValueAtTime(0.28, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.start(now); osc.stop(now + 0.16);
+          } else if (type === 'jump') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(200, now);
+            osc.frequency.exponentialRampToValueAtTime(440, now + 0.12);
+            gain.gain.setValueAtTime(0.15, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+            osc.start(now); osc.stop(now + 0.13);
+          } else if (type === 'laugh') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.setValueAtTime(680, now + 0.07);
+            osc.frequency.setValueAtTime(840, now + 0.14);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.start(now); osc.stop(now + 0.24);
+          }
+        } catch (e) {}
+      }
+
+      // Three.js Scene
+      let scene, camera, renderer, handGroup;
+      let obstacles = [];
+      let bots = [];
+      let tomatoes = [];
+      let splashParticles = [];
+      let remotePlayerMesh = null;
+      let remoteTarget = { x: 0, y: 2.0, z: -28, yaw: Math.PI, moving: false, walkPhase: 0, name: 'Друг' };
+
+      // Game State
+      let playing = false;
+      let mode = 'BOTS';
+      let isHostPlayer = true;
+      let animId = null;
+      let lastTime = 0;
+
+      let yaw = 0;
+      let pitch = 0;
+      let throwAnim = 0;
+      let hitMarkerTimer = 0;
+      let splatTimer = 0;
+      let bannerTimer = 0;
+      let netSendTimer = 0;
+      let spawnProtectTimer = 0;
+
+      let sensMult = 1.0;
+      let playerName = '';
+      try {
+        const sn = localStorage.getItem('tomato3d_name');
+        if (sn) playerNameInput.value = sn;
+        const ss = localStorage.getItem('tomato3d_sens');
+        if (ss) {
+          sensMult = Math.max(0.3, Math.min(2.0, parseFloat(ss) || 1.0));
+          sensSlider.value = String(sensMult);
+          sensValText.textContent = sensMult.toFixed(1) + 'x';
+        }
+      } catch (e) {}
+
+      sensSlider.addEventListener('input', () => {
+        sensMult = parseFloat(sensSlider.value) || 1.0;
+        sensValText.textContent = sensMult.toFixed(1) + 'x';
+        try { localStorage.setItem('tomato3d_sens', String(sensMult)); } catch (e) {}
+      });
+
+      let lastMouseX = null, lastMouseY = null;
+      let lastTouchX = null, lastTouchY = null;
+      const keys = {};
+      const touchDir = { x: 0, y: 0 };
+
+      let mobileMode = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 900;
+      let rotateDismissed = false;
+      function checkOrientation() {
+        const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        const isPortrait = window.innerHeight > window.innerWidth;
+        rotateHint.classList.toggle('hidden', !(isTouch && isPortrait && !rotateDismissed));
+      }
+      document.getElementById('btnDismissRotate').addEventListener('click', () => {
+        rotateDismissed = true;
+        rotateHint.classList.add('hidden');
+      });
+
+      function syncMobileUI() {
+        btnMobileToggle.className = mobileMode
+          ? 'px-2 py-1 text-xs sm:text-sm rounded-lg bg-red-600 border border-amber-400 text-white font-bold transition'
+          : 'px-2 py-1 text-xs sm:text-sm rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 transition';
+        touchControls.classList.toggle('hidden', !(mobileMode && playing));
+        if (mobileMode) {
+          hudBottomLeft.style.bottom = 'auto';
+          hudBottomLeft.style.top = '10px';
+          hudBottomRight.style.bottom = 'auto';
+          hudBottomRight.style.top = '10px';
+        } else {
+          hudBottomLeft.style.top = 'auto';
+          hudBottomLeft.style.bottom = '12px';
+          hudBottomRight.style.top = 'auto';
+          hudBottomRight.style.bottom = '12px';
+        }
+        checkOrientation();
+      }
+
+      let player = {
+        x: 0, y: 2.0, z: 28,
+        vy: 0,
+        onGround: true,
+        hp: 100,
+        fireCd: 0,
+        kills: 0,
+        deaths: 0,
+        walkPhase: 0
+      };
+
+      // PeerJS Online Multiplayer
+      const PEER_CONFIG = {
+        debug: 0,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:global.stun.twilio.com:3478' }
+          ]
+        }
+      };
+      let peer = null, conn = null, joinTimeoutId = null;
+
+      function cleanupPeer() {
+        if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+        if (conn) { try { conn.close(); } catch (e) {} conn = null; }
+        if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+      }
+
+      function requireName() {
+        const v = playerNameInput.value.trim();
+        if (!v) {
+          netStatus.textContent = 'Сначала введите ваше имя!';
+          playerNameInput.focus();
+          return false;
+        }
+        playerName = v;
+        try { localStorage.setItem('tomato3d_name', playerName); } catch (e) {}
+        return true;
+      }
+
+      function setupPeerHost(retry) {
+        initAudio();
+        if (!requireName()) return;
+        if (typeof Peer === 'undefined') {
+          netStatus.textContent = 'Сеть недоступна. Попробуйте режим с ботами.';
+          return;
+        }
+        const tries = typeof retry === 'number' ? retry : 0;
+        const code4 = String(1000 + Math.floor(Math.random() * 9000));
+        netStatus.textContent = 'Создание комнаты...';
+        btnHost.disabled = true;
+        try {
+          cleanupPeer();
+          peer = new Peer('tomarena-' + code4, PEER_CONFIG);
+          peer.on('open', () => {
+            btnHost.disabled = false;
+            hostCodeText.textContent = code4;
+            hostCodeBox.classList.remove('hidden');
+            hostCodeBox.classList.add('flex');
+            netStatus.textContent = `Комната готова! Код (4 цифры): ${code4}`;
+          });
+          peer.on('connection', c => {
+            if (conn && conn.open) { try { c.close(); } catch (e) {} return; }
+            conn = c;
+            bindConnection(true);
+          });
+          peer.on('error', err => {
+            btnHost.disabled = false;
+            if (err && err.type === 'unavailable-id' && tries < 3) { setupPeerHost(tries + 1); return; }
+            netStatus.textContent = 'Ошибка сети (' + (err.type || 'offline') + '). Играйте с ботами!';
+          });
+        } catch (e) {
+          btnHost.disabled = false;
+          netStatus.textContent = 'Онлайн недоступен. Нажмите «Играть против ботов».';
+        }
+      }
+
+      function joinPeerFriend() {
+        initAudio();
+        if (!requireName()) return;
+        if (typeof Peer === 'undefined') {
+          netStatus.textContent = 'Сеть недоступна. Играйте с ботами.';
+          return;
+        }
+        const target4 = joinInput.value.replace(/\D/g, '').slice(0, 4);
+        if (target4.length !== 4) { netStatus.textContent = 'Введите 4-значный код друга (например 4821)!'; return; }
+        netStatus.textContent = `Подключение к ${target4}...`;
+        btnJoin.disabled = true;
+        try {
+          cleanupPeer();
+          peer = new Peer(PEER_CONFIG);
+          peer.on('open', () => {
+            conn = peer.connect('tomarena-' + target4, { reliable: true });
+            bindConnection(false);
+            joinTimeoutId = setTimeout(() => {
+              if (!conn || !conn.open) {
+                btnJoin.disabled = false;
+                netStatus.textContent = 'Не удалось найти комнату. Проверьте код.';
+              }
+            }, 12000);
+          });
+          peer.on('error', err => {
+            btnJoin.disabled = false;
+            if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+            netStatus.textContent = 'Ошибка подключения (' + (err.type || 'error') + ').';
+          });
+        } catch (e) {
+          btnJoin.disabled = false;
+          netStatus.textContent = 'Ошибка сети.';
+        }
+      }
+
+      function bindConnection(isHost) {
+        conn.on('open', () => {
+          btnHost.disabled = false;
+          btnJoin.disabled = false;
+          if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+          mode = 'ONLINE';
+          isHostPlayer = isHost;
+          netBadge.textContent = '🟢 Онлайн с другом';
+          netBadge.className = 'text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-500 text-emerald-300 font-semibold';
+          remoteTarget = { x: 0, y: 2.0, z: isHost ? -28 : 28, yaw: isHost ? Math.PI : 0, moving: false, walkPhase: 0, name: 'Друг' };
+          conn.send({ type: 'hello', name: playerName });
+          updateRemoteNameplate();
+          remotePlayerMesh.position.set(remoteTarget.x, 0, remoteTarget.z);
+          startMatch(isHost);
+        });
+        conn.on('data', data => {
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'hello') {
+            remoteTarget.name = String(data.name || 'Друг').slice(0, 14);
+            updateRemoteNameplate();
+            updateHUD();
+            showBanner(`🍅 ${remoteTarget.name} вышел на поле!`, 2.2);
+          } else if (data.type === 'state') {
+            remoteTarget.x = Number(data.x) || 0;
+            remoteTarget.y = Number(data.y) || 2.0;
+            remoteTarget.z = Number(data.z) || 0;
+            remoteTarget.yaw = Number(data.yaw) || 0;
+            remoteTarget.moving = !!data.moving;
+          } else if (data.type === 'throw') {
+            spawnProjectile(
+              new THREE.Vector3(data.sx, data.sy, data.sz),
+              new THREE.Vector3(data.vx, data.vy, data.vz),
+              'REMOTE',
+              data.kind === 'banana' ? 'banana' : 'tomato'
+            );
+            playSound('throw');
+          } else if (data.type === 'hit') {
+            receiveTomatoHit(Number(data.dmg) || 25, data.kind === 'banana' ? 'banana' : 'tomato');
+          } else if (data.type === 'respawn') {
+            player.kills++;
+            playSound('laugh');
+            updateHUD();
+            showBanner(`😂 ${remoteTarget.name} весь в томате! +1 очко`, 2.2);
+          }
+        });
+        conn.on('close', () => {
+          showBanner('Друг покинул игру', 3.0);
+          mode = 'BOTS';
+          if (remotePlayerMesh) remotePlayerMesh.visible = false;
+          netBadge.textContent = 'Офлайн (Боты)';
+          netBadge.className = 'text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-300 font-semibold';
+        });
+      }
+
+      // Procedural Dirt & Crate Textures
+      function makeDirtTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#7c5335';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 3200; i++) {
+          const r = Math.random();
+          ctx.fillStyle = r < 0.4 ? 'rgba(62,39,22,0.3)' : (r < 0.8 ? 'rgba(154,107,71,0.28)' : 'rgba(92,115,52,0.16)');
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 3, 3 + Math.random() * 3);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(18, 18);
+        return tex;
+      }
+
+      function initThree() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x7dd3fc);
+        scene.fog = new THREE.FogExp2(0xd9cbb8, 0.006);
+
+        const rect = container.getBoundingClientRect();
+        camera = new THREE.PerspectiveCamera(72, Math.max(320, rect.width) / Math.max(300, rect.height), 0.1, 220);
+
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(Math.max(320, rect.width), Math.max(300, rect.height));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.05;
+
+        const hemi = new THREE.HemisphereLight(0xfef9c3, 0x5c3d28, 0.9);
+        scene.add(hemi);
+
+        const sun = new THREE.DirectionalLight(0xfffbeb, 1.3);
+        sun.position.set(30, 50, 25);
+        sun.castShadow = true;
+        sun.shadow.bias = -0.0005;
+        sun.shadow.mapSize.width = 2048;
+        sun.shadow.mapSize.height = 2048;
+        sun.shadow.camera.left = -50;
+        sun.shadow.camera.right = 50;
+        sun.shadow.camera.top = 50;
+        sun.shadow.camera.bottom = -50;
+        scene.add(sun);
+
+        // Sky Dome & Sun Disc
+        const skyC = document.createElement('canvas');
+        skyC.width = 16; skyC.height = 256;
+        const sctx = skyC.getContext('2d');
+        const grad = sctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.0, '#1d4ed8');
+        grad.addColorStop(0.48, '#60a5fa');
+        grad.addColorStop(0.78, '#bae6fd');
+        grad.addColorStop(1.0, '#fef3c7');
+        sctx.fillStyle = grad;
+        sctx.fillRect(0, 0, 16, 256);
+        const skyDome = new THREE.Mesh(
+          new THREE.SphereGeometry(160, 20, 16),
+          new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(skyC), side: THREE.BackSide, fog: false })
+        );
+        scene.add(skyDome);
+
+        const sunDisc = new THREE.Mesh(
+          new THREE.SphereGeometry(5.0, 16, 16),
+          new THREE.MeshBasicMaterial({ color: 0xfef9c3, fog: false })
+        );
+        sunDisc.position.set(60, 95, 48);
+        scene.add(sunDisc);
+
+        buildDirtArena();
+        buildTomatoHandViewmodel();
+        buildRemotePlayerMesh();
+      }
+
+      function buildDirtArena() {
+        // Large 90x90 Dirt / Soil Field
+        const floor = new THREE.Mesh(
+          new THREE.PlaneGeometry(90, 90),
+          new THREE.MeshStandardMaterial({ map: makeDirtTexture(), roughness: 0.96 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const crateC = document.createElement('canvas');
+        crateC.width = 256; crateC.height = 256;
+        const cctx = crateC.getContext('2d');
+        cctx.fillStyle = '#92400e';
+        cctx.fillRect(0, 0, 256, 256);
+        cctx.fillStyle = '#78350f';
+        for (let y = 0; y < 256; y += 32) cctx.fillRect(0, y, 256, 3);
+        cctx.strokeStyle = '#451a03';
+        cctx.lineWidth = 14;
+        cctx.strokeRect(7, 7, 242, 242);
+        cctx.beginPath(); cctx.moveTo(12, 12); cctx.lineTo(244, 244); cctx.moveTo(244, 12); cctx.lineTo(12, 244); cctx.stroke();
+        const woodMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(crateC), roughness: 0.8 });
+        const hayMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.95 });
+        const barrelMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.35, roughness: 0.5 });
+        const fenceMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.9 });
+
+        obstacles = [];
+        function addBox(x, z, w, h, d, mat) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+          m.position.set(x, h / 2, z);
+          m.castShadow = true; m.receiveShadow = true;
+          scene.add(m);
+          obstacles.push({ x, z, hx: w / 2, hz: d / 2, h });
+        }
+
+        // Wooden Perimeter Fence
+        addBox(0, -44, 90, 2.5, 1.2, fenceMat);
+        addBox(0, 44, 90, 2.5, 1.2, fenceMat);
+        addBox(-44, 0, 1.2, 2.5, 90, fenceMat);
+        addBox(44, 0, 1.2, 2.5, 90, fenceMat);
+
+        // Props in the middle of the field (Crates, Hay Bales, Barrels, Scarecrow!)
+        const crates = [
+          [-7, 5, 2.6, 2.0, 2.6], [7, -5, 2.6, 2.0, 2.6],
+          [-16, -10, 3.0, 2.4, 3.0], [16, 10, 3.0, 2.4, 3.0],
+          [0, 13, 4.5, 1.5, 1.4], [0, -13, 4.5, 1.5, 1.4],
+          [-18, 16, 2.4, 2.2, 2.4], [18, -16, 2.4, 2.2, 2.4]
+        ];
+        crates.forEach(([x, z, w, h, d]) => addBox(x, z, w, h, d, woodMat));
+
+        // Golden Hay Bales
+        [[-5, -8], [5, 8], [-12, 0], [12, 0], [-22, -4], [22, 4]].forEach(([hx, hz]) => {
+          addBox(hx, hz, 2.4, 1.6, 1.8, hayMat);
+        });
+
+        // Blue Farm Barrels
+        [[-3, 2], [3, -2], [-9, 14], [9, -14]].forEach(([bx, bz]) => {
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.6, 14), barrelMat);
+          barrel.position.set(bx, 0.8, bz);
+          barrel.castShadow = true; barrel.receiveShadow = true;
+          scene.add(barrel);
+          obstacles.push({ x: bx, z: bz, hx: 0.7, hz: 0.7, h: 1.6 });
+        });
+
+        // Funny Center Scarecrow
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.2, 8), fenceMat);
+        post.position.set(0, 1.6, 0);
+        const arms = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.4, 8), fenceMat);
+        arms.rotation.z = Math.PI / 2;
+        arms.position.set(0, 2.3, 0);
+        const pumpHead = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 12), new THREE.MeshStandardMaterial({ color: 0xea580c }));
+        pumpHead.position.set(0, 2.95, 0);
+        const hat = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.6, 10), hayMat);
+        hat.position.set(0, 3.45, 0);
+        scene.add(post, arms, pumpHead, hat);
+        obstacles.push({ x: 0, z: 0, hx: 0.6, hz: 0.6, h: 3.4 });
+
+        // Grass Tufts around the field for extra realism
+        const grassMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.85 });
+        for (let i = 0; i < 45; i++) {
+          const gx = (Math.random() - 0.5) * 80;
+          const gz = (Math.random() - 0.5) * 80;
+          if (Math.abs(gx) < 10 && Math.abs(gz) < 10) continue;
+          const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 5), grassMat);
+          tuft.position.set(gx, 0.27, gz);
+          scene.add(tuft);
+        }
+
+        // Sunlit Floating Dust Particles
+        const dustGeo = new THREE.BufferGeometry();
+        const dustPts = new Float32Array(160 * 3);
+        for (let i = 0; i < 160; i++) {
+          dustPts[i * 3] = (Math.random() - 0.5) * 80;
+          dustPts[i * 3 + 1] = 0.5 + Math.random() * 7;
+          dustPts[i * 3 + 2] = (Math.random() - 0.5) * 80;
+        }
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPts, 3));
+        scene.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xfef3c7, size: 0.14, transparent: true, opacity: 0.45 })));
+      }
+
+      function createTomatoMesh(scale) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.SphereGeometry(0.18 * scale, 12, 12),
+          new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.25, metalness: 0.05 })
+        );
+        body.scale.set(1.08, 0.9, 1.08);
+        const stem = new THREE.Mesh(
+          new THREE.ConeGeometry(0.07 * scale, 0.1 * scale, 5),
+          new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 })
+        );
+        stem.position.y = 0.16 * scale;
+        g.add(body, stem);
+        return g;
+      }
+
+      let handTomatoMesh = null, handBananaMesh = null;
+      let activeWeapon = 'tomato'; // 'tomato' | 'banana'
+
+      function createBananaMesh(scale) {
+        const g = new THREE.Group();
+        const yelMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
+        const tipMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 });
+        const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * scale, 0.065 * scale, 0.18 * scale, 8), yelMat);
+        seg1.position.set(0, -0.08 * scale, 0.02 * scale);
+        seg1.rotation.x = 0.45;
+        const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.065 * scale, 0.065 * scale, 0.18 * scale, 8), yelMat);
+        seg2.position.set(0, 0.04 * scale, -0.01 * scale);
+        seg2.rotation.x = -0.15;
+        const seg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * scale, 0.06 * scale, 0.16 * scale, 8), yelMat);
+        seg3.position.set(0, 0.16 * scale, 0.03 * scale);
+        seg3.rotation.x = -0.6;
+        const tipTop = new THREE.Mesh(new THREE.SphereGeometry(0.035 * scale, 6, 6), tipMat);
+        tipTop.position.set(0, 0.23 * scale, 0.07 * scale);
+        g.add(seg1, seg2, seg3, tipTop);
+        return g;
+      }
+
+      function setActiveWeapon(kind) {
+        activeWeapon = kind === 'banana' ? 'banana' : 'tomato';
+        if (handTomatoMesh) handTomatoMesh.visible = (activeWeapon === 'tomato');
+        if (handBananaMesh) handBananaMesh.visible = (activeWeapon === 'banana');
+        if (weaponLabel) {
+          weaponLabel.textContent = activeWeapon === 'banana' ? '🍌 Банан' : '🍅 Помидор';
+          weaponLabel.className = activeWeapon === 'banana'
+            ? 'text-[10px] font-bold text-yellow-400 uppercase'
+            : 'text-[10px] font-bold text-red-400 uppercase';
+        }
+        if (tThrowIcon) tThrowIcon.textContent = activeWeapon === 'banana' ? '🍌' : '🍅';
+        if (tSwitchBtn) tSwitchBtn.textContent = activeWeapon === 'banana' ? '🍅' : '🍌';
+        const wt = document.getElementById('wTomatoBtn');
+        const wb = document.getElementById('wBananaBtn');
+        if (wt && wb) {
+          wt.className = activeWeapon === 'tomato' ? 'px-3 py-1 text-xs rounded-lg font-bold bg-red-600 text-white' : 'px-3 py-1 text-xs rounded-lg font-bold text-stone-300 hover:text-white';
+          wb.className = activeWeapon === 'banana' ? 'px-3 py-1 text-xs rounded-lg font-bold bg-yellow-400 text-stone-950' : 'px-3 py-1 text-xs rounded-lg font-bold text-stone-300 hover:text-white';
+        }
+      }
+
+      function buildTomatoHandViewmodel() {
+        handGroup = new THREE.Group();
+        const hand = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 10, 10),
+          new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 })
+        );
+        hand.position.set(0, -0.05, 0.06);
+        handTomatoMesh = createTomatoMesh(0.85);
+        handTomatoMesh.position.set(0, 0.04, -0.02);
+        handBananaMesh = createBananaMesh(1.0);
+        handBananaMesh.position.set(0, 0.04, -0.02);
+        handBananaMesh.visible = false;
+        handGroup.add(hand, handTomatoMesh, handBananaMesh);
+        handGroup.position.set(0.28, -0.22, -0.45);
+        camera.add(handGroup);
+        scene.add(camera);
+      }
+
+      function createFunnyCharacter(shirtColor) {
+        const g = new THREE.Group();
+        const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.65 });
+        const pantMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.75 });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 });
+
+        const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.85, 0.22), pantMat);
+        lLeg.position.set(-0.16, 0.425, 0);
+        lLeg.castShadow = true;
+        const rLeg = lLeg.clone();
+        rLeg.position.x = 0.16;
+        g.add(lLeg, rLeg);
+
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.95, 10), shirtMat);
+        torso.position.y = 1.32;
+        torso.castShadow = true;
+        g.add(torso);
+
+        // Big Funny Head + Red Clown/Tomato Nose + Straw Hat
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 14), skinMat);
+        head.position.y = 2.05;
+        head.castShadow = true;
+        g.add(head);
+
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+        const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
+        lEye.position.set(-0.1, 2.1, -0.26);
+        const rEye = lEye.clone(); rEye.position.x = 0.1;
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        nose.position.set(0, 2.02, -0.3);
+        g.add(lEye, rEye, nose);
+
+        const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.05, 14), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+        hatBrim.position.y = 2.28;
+        const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0xeab308 }));
+        hatTop.position.y = 2.4;
+        g.add(hatBrim, hatTop);
+
+        // Tomato held in right hand
+        const handTomato = createTomatoMesh(0.95);
+        handTomato.position.set(0.42, 1.45, -0.3);
+        g.add(handTomato);
+
+        g.userData = { lLeg, rLeg, nameSprite: null };
+        return g;
+      }
+
+      function buildRemotePlayerMesh() {
+        remotePlayerMesh = createFunnyCharacter(0x16a34a);
+        remotePlayerMesh.visible = false;
+        scene.add(remotePlayerMesh);
+      }
+
+      function updateRemoteNameplate() {
+        if (!remotePlayerMesh) return;
+        if (remotePlayerMesh.userData.nameSprite) {
+          remotePlayerMesh.remove(remotePlayerMesh.userData.nameSprite);
+        }
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 64;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgba(20, 12, 8, 0.85)';
+        ctx.fillRect(8, 10, 240, 44);
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(8, 10, 240, 44);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🍅 ' + (remoteTarget.name || 'Друг').slice(0, 14), 128, 33);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+        sp.position.set(0, 2.8, 0);
+        sp.scale.set(2.0, 0.5, 1);
+        remotePlayerMesh.add(sp);
+        remotePlayerMesh.userData.nameSprite = sp;
+      }
+
+      function spawnBots() {
+        bots.forEach(b => scene.remove(b.mesh));
+        bots = [];
+        const spots = [[-20, -24], [20, -24], [0, -30], [-28, 0]];
+        const colors = [0x9333ea, 0x0284c7, 0xd97706, 0x16a34a];
+        spots.forEach(([bx, bz], i) => {
+          const m = createFunnyCharacter(colors[i % colors.length]);
+          m.position.set(bx, 0, bz);
+          scene.add(m);
+          bots.push({ mesh: m, hp: 100, yaw: 0, cd: 1.0 + Math.random(), walkPhase: Math.random() * 5 });
+        });
+      }
+
+      function showBanner(txt, dur) {
+        bannerText.textContent = txt;
+        bannerBox.classList.remove('hidden');
+        bannerTimer = dur;
+      }
+
+      function spawnSplash(pos, kind) {
+        const isBanana = kind === 'banana';
+        for (let i = 0; i < 10; i++) {
+          const col = isBanana ? (Math.random() > 0.25 ? 0xfacc15 : 0xfef08a) : (Math.random() > 0.25 ? 0xef4444 : 0xfacc15);
+          const p = new THREE.Mesh(
+            new THREE.SphereGeometry(0.08 + Math.random() * 0.06, 6, 6),
+            new THREE.MeshBasicMaterial({ color: col })
+          );
+          p.position.copy(pos);
+          scene.add(p);
+          splashParticles.push({
+            mesh: p,
+            vel: new THREE.Vector3((Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6),
+            life: 0.45
+          });
+        }
+      }
+
+      function spawnProjectile(startPos, velocity, owner, kind) {
+        const k = kind === 'banana' ? 'banana' : 'tomato';
+        const mesh = k === 'banana' ? createBananaMesh(1.25) : createTomatoMesh(1.1);
+        mesh.position.copy(startPos);
+        scene.add(mesh);
+        tomatoes.push({ mesh, vel: velocity, owner, kind: k, life: 3.5 });
+      }
+
+      function throwTomato() {
+        if (!playing || player.fireCd > 0) return;
+        const k = activeWeapon;
+        player.fireCd = k === 'banana' ? 0.30 : 0.34;
+        throwAnim = 1.0;
+        playSound('throw');
+
+        const dir = new THREE.Vector3(0, 0.09, -1)
+          .applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'))
+          .normalize();
+        const origin = new THREE.Vector3(player.x, player.y - 0.15, player.z).addScaledVector(dir, 0.6);
+        const speed = k === 'banana' ? 32 : 28;
+        const vel = dir.multiplyScalar(speed);
+
+        spawnProjectile(origin, vel, 'LOCAL', k);
+        if (mode === 'ONLINE' && conn && conn.open) {
+          conn.send({
+            type: 'throw',
+            kind: k,
+            sx: origin.x, sy: origin.y, sz: origin.z,
+            vx: vel.x, vy: vel.y, vz: vel.z
+          });
+        }
+      }
+
+      function receiveTomatoHit(dmg, kind) {
+        if (!playing || spawnProtectTimer > 0) return;
+        playSound('splat');
+        const isBanana = kind === 'banana';
+        splatOverlay.style.background = isBanana
+          ? 'radial-gradient(circle at 30% 35%, rgba(250,204,21,0.75) 0%, transparent 35%), radial-gradient(circle at 70% 65%, rgba(234,179,8,0.75) 0%, transparent 35%), rgba(202,138,4,0.38)'
+          : 'radial-gradient(circle at 25% 30%, rgba(220,38,38,0.72) 0%, transparent 32%), radial-gradient(circle at 75% 65%, rgba(185,28,28,0.75) 0%, transparent 35%), radial-gradient(circle at 50% 50%, rgba(239,68,68,0.35) 0%, rgba(153,27,27,0.55) 100%)';
+        splatOverlay.style.transition = 'none';
+        splatOverlay.style.opacity = '1';
+        requestAnimationFrame(() => {
+          splatOverlay.style.transition = 'opacity 1.5s ease-out';
+          splatOverlay.style.opacity = '0';
+        });
+
+        player.hp -= dmg;
+        updateHUD();
+        if (player.hp <= 0) {
+          player.deaths++;
+          if (mode === 'ONLINE' && conn && conn.open) {
+            conn.send({ type: 'respawn' });
+          }
+          showBanner(isBanana ? '🍌 Поскользнулись на банане! Отмываемся...' : '🍅 Вас закидали помидорами! Отмываемся...', 2.2);
+          respawnPlayer();
+        }
+      }
+
+      function respawnPlayer() {
+        player.hp = 100;
+        player.vy = 0;
+        player.onGround = true;
+        player.y = 2.0;
+        player.x = (Math.random() - 0.5) * 18;
+        if (mode === 'ONLINE') {
+          player.z = isHostPlayer ? 28 : -28;
+          yaw = isHostPlayer ? 0 : Math.PI;
+        } else {
+          player.z = 28;
+          yaw = 0;
+        }
+        pitch = 0;
+        spawnProtectTimer = 1.5;
+        updateHUD();
+      }
+
+      function updateHUD() {
+        const hp = Math.max(0, Math.round(player.hp));
+        hpText.textContent = hp + '%';
+        hpBar.style.width = hp + '%';
+        scoreYouLabel.textContent = playerName || 'ВЫ';
+        scoreEnemyLabel.textContent = mode === 'ONLINE' ? (remoteTarget.name || 'ДРУГ') : 'БОТЫ';
+        scoreYou.textContent = player.kills;
+        scoreEnemy.textContent = player.deaths;
+      }
+
+      function resolveMapCollisions(pos, r) {
+        pos.x = Math.max(-42 + r, Math.min(42 - r, pos.x));
+        pos.z = Math.max(-42 + r, Math.min(42 - r, pos.z));
+        for (let ob of obstacles) {
+          const cx = Math.max(ob.x - ob.hx, Math.min(ob.x + ob.hx, pos.x));
+          const cz = Math.max(ob.z - ob.hz, Math.min(ob.z + ob.hz, pos.z));
+          const dx = pos.x - cx, dz = pos.z - cz;
+          const dist = Math.hypot(dx, dz);
+          if (dist < r) {
+            if (dist > 0.0001) {
+              pos.x += (dx / dist) * (r - dist);
+              pos.z += (dz / dist) * (r - dist);
+            } else {
+              pos.z += r;
+            }
+          }
+        }
+      }
+
+      function startMatch(isHost) {
+        playing = true;
+        isHostPlayer = isHost;
+        lobbyModal.classList.add('hidden');
+        hudBottomLeft.classList.remove('hidden');
+        hudBottomRight.classList.remove('hidden');
+        if (weaponBar) weaponBar.classList.remove('hidden');
+        setActiveWeapon(activeWeapon);
+        crosshair.classList.remove('hidden');
+        try {
+          if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+        } catch (e) {}
+
+        player.hp = 100;
+        player.kills = 0;
+        player.deaths = 0;
+        player.vy = 0;
+        player.y = 2.0;
+        player.onGround = true;
+        spawnProtectTimer = 1.0;
+
+        if (mode === 'ONLINE') {
+          player.x = 0;
+          player.z = isHost ? 28 : -28;
+          yaw = isHost ? 0 : Math.PI;
+          remotePlayerMesh.visible = true;
+          bots.forEach(b => scene.remove(b.mesh));
+          bots = [];
+          showBanner('🍅 Онлайн-битва началась! Кидайте помидоры!', 2.5);
+        } else {
+          player.x = 0;
+          player.z = 28;
+          yaw = 0;
+          remotePlayerMesh.visible = false;
+          spawnBots();
+          showBanner('🍅 Закидайте весёлых ботов помидорами!', 2.5);
+        }
+        pitch = 0;
+        camera.rotation.set(0, yaw, 0, 'YXZ');
+        updateHUD();
+        syncMobileUI();
+      }
+
+      function update(dt) {
+        if (bannerTimer > 0) {
+          bannerTimer -= dt;
+          if (bannerTimer <= 0) bannerBox.classList.add('hidden');
+        }
+        if (hitMarkerTimer > 0) {
+          hitMarkerTimer -= dt;
+          if (hitMarkerTimer <= 0) hitMarker.classList.add('hidden');
+        }
+        if (spawnProtectTimer > 0) spawnProtectTimer -= dt;
+
+        // Splash particles
+        splashParticles = splashParticles.filter(sp => {
+          sp.life -= dt;
+          sp.vel.y -= 14 * dt;
+          sp.mesh.position.addScaledVector(sp.vel, dt);
+          if (sp.life <= 0) {
+            scene.remove(sp.mesh);
+            sp.mesh.geometry.dispose();
+            return false;
+          }
+          return true;
+        });
+
+        // Flying Tomatoes Physics
+        tomatoes = tomatoes.filter(tm => {
+          tm.life -= dt;
+          tm.vel.y -= 14 * dt;
+          tm.mesh.position.addScaledVector(tm.vel, dt);
+          tm.mesh.rotation.x += 10 * dt;
+          tm.mesh.rotation.z += 7 * dt;
+
+          const p = tm.mesh.position;
+          let hit = false;
+
+          // Ground or obstacle collision
+          if (p.y <= 0.18) hit = true;
+          if (!hit) {
+            for (let ob of obstacles) {
+              if (p.y <= ob.h + 0.15 && Math.abs(p.x - ob.x) <= ob.hx + 0.15 && Math.abs(p.z - ob.z) <= ob.hz + 0.15) {
+                hit = true; break;
+              }
+            }
+          }
+
+          // Hit Bot or Remote Player
+          if (!hit && tm.owner === 'LOCAL') {
+            if (mode === 'BOTS') {
+              for (let b of bots) {
+                const dist = Math.hypot(p.x - b.mesh.position.x, p.z - b.mesh.position.z);
+                if (dist < 0.75 && p.y >= 0.2 && p.y <= 2.45) {
+                  hit = true;
+                  b.hp -= 35;
+                  playSound('splat');
+                  hitMarker.classList.remove('hidden');
+                  hitMarkerTimer = 0.2;
+                  break;
+                }
+              }
+            } else if (mode === 'ONLINE' && conn && conn.open) {
+              const baseY = Math.max(0, remoteTarget.y - 2.0);
+              const dist = Math.hypot(p.x - remoteTarget.x, p.z - remoteTarget.z);
+              if (dist < 0.8 && p.y >= baseY && p.y <= baseY + 2.45) {
+                hit = true;
+                conn.send({ type: 'hit', dmg: 34, kind: tm.kind });
+                playSound('splat');
+                hitMarker.classList.remove('hidden');
+                hitMarkerTimer = 0.2;
+                showBanner(tm.kind === 'banana' ? '🍌 БАЦ! Бананом в лоб!' : '🍅 ШЛЁП! Прямо в цель!', 1.2);
+              }
+            }
+          }
+
+          // Bot tomato hitting local player
+          if (!hit && tm.owner === 'BOT') {
+            const dist = Math.hypot(p.x - player.x, p.z - player.z);
+            if (dist < 0.7 && Math.abs(p.y - (player.y - 0.6)) < 1.1) {
+              hit = true;
+              receiveTomatoHit(20);
+            }
+          }
+
+          if (hit || tm.life <= 0) {
+            if (hit) spawnSplash(p, tm.kind);
+            scene.remove(tm.mesh);
+            return false;
+          }
+          return true;
+        });
+
+        if (!playing) {
+          const t = performance.now() * 0.00022;
+          camera.position.set(Math.sin(t) * 28, 12, Math.cos(t) * 28);
+          camera.lookAt(0, 2, 0);
+          return;
+        }
+
+        if (player.fireCd > 0) player.fireCd -= dt;
+        if (throwAnim > 0) throwAnim = Math.max(0, throwAnim - dt * 4.5);
+
+        // Movement
+        let mx = touchDir.x;
+        let mz = -touchDir.y;
+        if (keys['KeyW'] || keys['ArrowUp']) mz += 1;
+        if (keys['KeyS'] || keys['ArrowDown']) mz -= 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+
+        const len = Math.hypot(mx, mz);
+        if (len > 0) {
+          mx /= len; mz /= len;
+          const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+          const rgt = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+          const mv = new THREE.Vector3().addScaledVector(fwd, mz).addScaledVector(rgt, mx).normalize();
+          player.x += mv.x * 8.0 * dt;
+          player.z += mv.z * 8.0 * dt;
+          const pPos = new THREE.Vector3(player.x, 0, player.z);
+          resolveMapCollisions(pPos, 0.55);
+          player.x = pPos.x;
+          player.z = pPos.z;
+          player.walkPhase += dt * 11;
+        }
+
+        // Jump
+        if (keys['Space'] && player.onGround) {
+          player.vy = 6.5;
+          player.onGround = false;
+          playSound('jump');
+        }
+        player.vy -= 18 * dt;
+        player.y += player.vy * dt;
+        if (player.y <= 2.0) {
+          player.y = 2.0;
+          player.vy = 0;
+          player.onGround = true;
+        }
+
+        // Camera & Hand Animation
+        camera.position.set(player.x, player.y + (len > 0 && player.onGround ? Math.sin(player.walkPhase) * 0.045 : 0), player.z);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch;
+        camera.rotation.z = 0;
+
+        handGroup.position.set(0.28, -0.22 + (len > 0 ? Math.sin(player.walkPhase * 2) * 0.015 : 0), -0.45 - throwAnim * 0.22);
+        handGroup.rotation.x = throwAnim * 0.8;
+
+        // Online Sync
+        if (mode === 'ONLINE' && conn && conn.open) {
+          netSendTimer -= dt;
+          if (netSendTimer <= 0) {
+            netSendTimer = 0.045;
+            conn.send({ type: 'state', x: player.x, y: player.y, z: player.z, yaw, moving: len > 0 });
+          }
+          const tY = Math.max(0, remoteTarget.y - 2.0);
+          remotePlayerMesh.position.lerp(new THREE.Vector3(remoteTarget.x, tY, remoteTarget.z), 0.35);
+          remotePlayerMesh.rotation.y = remoteTarget.yaw;
+          if (remoteTarget.moving) {
+            remoteTarget.walkPhase += dt * 10;
+            remotePlayerMesh.userData.lLeg.rotation.x = Math.sin(remoteTarget.walkPhase) * 0.55;
+            remotePlayerMesh.userData.rLeg.rotation.x = -Math.sin(remoteTarget.walkPhase) * 0.55;
+          } else {
+            remotePlayerMesh.userData.lLeg.rotation.x = 0;
+            remotePlayerMesh.userData.rLeg.rotation.x = 0;
+          }
+        }
+
+        // Bots AI
+        if (mode === 'BOTS') {
+          bots = bots.filter(b => {
+            if (b.hp <= 0) {
+              player.kills++;
+              playSound('laugh');
+              updateHUD();
+              showBanner('🍅 ХА-ХА! Бот весь в томате!', 1.8);
+              scene.remove(b.mesh);
+              return false;
+            }
+            return true;
+          });
+
+          if (bots.length === 0) {
+            showBanner('🎉 Победа! Новые боты выходят на поле!', 2.2);
+            spawnBots();
+          }
+
+          for (let b of bots) {
+            b.cd -= dt;
+            const dx = player.x - b.mesh.position.x;
+            const dz = player.z - b.mesh.position.z;
+            const dist = Math.hypot(dx, dz);
+            b.yaw = Math.atan2(-dx, -dz);
+            b.mesh.rotation.y = b.yaw;
+
+            if (dist > 10) {
+              b.mesh.position.x += (dx / dist) * 3.8 * dt;
+              b.mesh.position.z += (dz / dist) * 3.8 * dt;
+              resolveMapCollisions(b.mesh.position, 0.55);
+              b.walkPhase += dt * 8;
+              b.mesh.userData.lLeg.rotation.x = Math.sin(b.walkPhase) * 0.55;
+              b.mesh.userData.rLeg.rotation.x = -Math.sin(b.walkPhase) * 0.55;
+            }
+
+            if (dist < 28 && b.cd <= 0) {
+              b.cd = 1.6 + Math.random() * 0.9;
+              const startPos = b.mesh.position.clone().add(new THREE.Vector3(0, 1.7, 0));
+              const aimVec = new THREE.Vector3(dx, (player.y - 1.5) + dist * 0.16, dz).normalize().multiplyScalar(22);
+              spawnProjectile(startPos, aimVec, 'BOT', Math.random() > 0.5 ? 'banana' : 'tomato');
+            }
+          }
+        }
+      }
+
+      function animate(ts) {
+        if (!lastTime) lastTime = ts;
+        const dt = Math.min(0.05, (ts - lastTime) / 1000);
+        lastTime = ts;
+        update(dt);
+        renderer.render(scene, camera);
+        animId = requestAnimationFrame(animate);
+      }
+
+      function onResize() {
+        checkOrientation();
+        const rect = container.getBoundingClientRect();
+        if (camera && renderer) {
+          camera.aspect = Math.max(320, rect.width) / Math.max(300, rect.height);
+          camera.updateProjectionMatrix();
+          renderer.setSize(Math.max(320, rect.width), Math.max(300, rect.height));
+        }
+      }
+
+      // Controls
+      window.addEventListener('keydown', e => {
+        if (document.activeElement === joinInput || document.activeElement === playerNameInput) return;
+        keys[e.code] = true;
+        if (playing && e.code === 'Digit1') setActiveWeapon('tomato');
+        if (playing && e.code === 'Digit2') setActiveWeapon('banana');
+      });
+      window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+      canvas.addEventListener('mousemove', e => {
+        if (!playing) return;
+        if (lastMouseX !== null) {
+          const sens = 0.0036 * sensMult;
+          yaw -= (e.clientX - lastMouseX) * sens;
+          pitch = Math.max(-0.85, Math.min(0.85, pitch - (e.clientY - lastMouseY) * sens));
+        }
+        lastMouseX = e.clientX; lastMouseY = e.clientY;
+      });
+      canvas.addEventListener('mouseleave', () => { lastMouseX = null; lastMouseY = null; });
+      canvas.addEventListener('mousedown', e => {
+        initAudio();
+        lastMouseX = e.clientX; lastMouseY = e.clientY;
+        if (playing && e.button === 0) throwTomato();
+      });
+
+      // Touch Aim & Joystick
+      let aimTouchId = null;
+      canvas.addEventListener('touchstart', e => {
+        initAudio();
+        for (let t of e.changedTouches) {
+          if (aimTouchId === null) { aimTouchId = t.identifier; lastTouchX = t.clientX; lastTouchY = t.clientY; }
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchmove', e => {
+        if (!playing) return;
+        for (let t of e.changedTouches) {
+          if (t.identifier === aimTouchId && lastTouchX !== null) {
+            const sens = 0.0044 * sensMult;
+            yaw -= (t.clientX - lastTouchX) * sens;
+            pitch = Math.max(-0.85, Math.min(0.85, pitch - (t.clientY - lastTouchY) * sens));
+            lastTouchX = t.clientX; lastTouchY = t.clientY;
+          }
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchend', e => {
+        for (let t of e.changedTouches) {
+          if (t.identifier === aimTouchId) { aimTouchId = null; lastTouchX = null; lastTouchY = null; }
+        }
+      }, { passive: true });
+
+      let joyTouchId = null, joyDragging = false;
+      const joyMaxR = 42;
+      function updateJoy(cxPos, cyPos) {
+        const rect = joystickZone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+        let dx = cxPos - cx, dy = cyPos - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > joyMaxR) { dx = (dx / dist) * joyMaxR; dy = (dy / dist) * joyMaxR; }
+        joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        touchDir.x = dx / joyMaxR; touchDir.y = dy / joyMaxR;
+      }
+      function resetJoy() {
+        joyTouchId = null; joyDragging = false;
+        joystickKnob.style.transform = 'translate(0px, 0px)';
+        touchDir.x = 0; touchDir.y = 0;
+      }
+      joystickZone.addEventListener('touchstart', e => { e.preventDefault(); initAudio(); const t = e.changedTouches[0]; if (t) { joyTouchId = t.identifier; updateJoy(t.clientX, t.clientY); } });
+      joystickZone.addEventListener('touchmove', e => { e.preventDefault(); for (let t of e.changedTouches) { if (t.identifier === joyTouchId) updateJoy(t.clientX, t.clientY); } });
+      joystickZone.addEventListener('touchend', e => { for (let t of e.changedTouches) { if (t.identifier === joyTouchId) resetJoy(); } });
+      joystickZone.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); initAudio(); joyDragging = true; updateJoy(e.clientX, e.clientY); });
+      window.addEventListener('mousemove', e => { if (joyDragging) updateJoy(e.clientX, e.clientY); });
+      window.addEventListener('mouseup', () => { if (joyDragging) resetJoy(); });
+
+      // Mobile Action Buttons
+      document.getElementById('wTomatoBtn').addEventListener('click', () => setActiveWeapon('tomato'));
+      document.getElementById('wBananaBtn').addEventListener('click', () => setActiveWeapon('banana'));
+      if (tSwitchBtn) tSwitchBtn.addEventListener('click', () => setActiveWeapon(activeWeapon === 'tomato' ? 'banana' : 'tomato'));
+      document.getElementById('tJump').addEventListener('touchstart', e => {
+        e.preventDefault(); initAudio();
+        if (playing && player.onGround) { player.vy = 6.5; player.onGround = false; playSound('jump'); }
+      });
+      document.getElementById('tJump').addEventListener('click', () => {
+        if (playing && player.onGround) { player.vy = 6.5; player.onGround = false; playSound('jump'); }
+      });
+      const tThrow = document.getElementById('tThrow');
+      tThrow.addEventListener('touchstart', e => { e.preventDefault(); initAudio(); throwTomato(); });
+      tThrow.addEventListener('mousedown', e => { e.preventDefault(); initAudio(); throwTomato(); });
+
+      btnHost.addEventListener('click', () => setupPeerHost(0));
+      btnCopyCode.addEventListener('click', () => {
+        const txt = hostCodeText.textContent;
+        if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+        else {
+          const inp = document.createElement('input');
+          inp.value = txt; document.body.appendChild(inp); inp.select();
+          document.execCommand('copy'); document.body.removeChild(inp);
+        }
+        netStatus.textContent = `Код ${txt} скопирован!`;
+      });
+      btnJoin.addEventListener('click', joinPeerFriend);
+      btnPlayBots.addEventListener('click', () => {
+        initAudio();
+        if (!requireName()) return;
+        cleanupPeer();
+        mode = 'BOTS';
+        netBadge.textContent = 'Офлайн (Боты)';
+        netBadge.className = 'text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-300 font-semibold';
+        startMatch(true);
+      });
+      btnLobby.addEventListener('click', () => { lobbyModal.classList.toggle('hidden'); });
+      btnMobileToggle.addEventListener('click', () => { mobileMode = !mobileMode; syncMobileUI(); });
+      btnMute.addEventListener('click', () => { isMuted = !isMuted; btnMute.textContent = isMuted ? '🔇' : '🔊'; });
+
+      window.addEventListener('resize', onResize);
+      window.onload = function () {
+        initThree();
+        onResize();
+        if (animId) cancelAnimationFrame(animId);
+        animId = requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
